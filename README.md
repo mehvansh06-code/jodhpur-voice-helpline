@@ -12,7 +12,7 @@ This prototype complies strictly with Hackathon Rule #2 & #3: it starts with **N
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/jodhpur-voice-helpline.git
+git clone https://github.com/mehvansh06-code/jodhpur-voice-helpline.git
 cd jodhpur-voice-helpline
 
 # Run single container on mapped port 3000
