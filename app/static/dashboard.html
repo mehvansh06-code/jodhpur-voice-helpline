@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>मेयर कमांड सेंटर | Jodhpur Mayor Grievance Map & SLA Dashboard</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <style>
+    .legend-box {
+      background: white;
+      padding: 10px 14px;
+      border-radius: 8px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+      font-size: 0.8rem;
+      line-height: 1.6;
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="civic-disclaimer-banner">
+    🏛️ मेयर व नगर निगम आयुक्त कमांड सेंटर — Scaler x Wispr Hackathon ("India Runs on Voice") | 100-Ward Anti-Fraud Surveillance
+  </div>
+
+  <header class="main-header">
+    <div class="header-brand">
+      <div class="header-logo">👑</div>
+      <div class="header-title">
+        <h1>मेयर कमांड सेंटर (Mayor Command Center)</h1>
+        <p>100-Ward Real-Time Spatial Surveillance, False-Closure Tracking & SLA Scoreboard</p>
+      </div>
+    </div>
+    <div class="header-nav">
+      <a href="/" class="nav-link">नागरिक वॉइस पोर्टल (Citizen)</a>
+      <a href="/incharge" class="nav-link">फील्ड अधिकारी (Incharge)</a>
+      <a href="/dashboard" class="nav-link active">मेयर डैशबोर्ड (Mayor Map)</a>
+      <span class="badge-mode" id="system-mode-badge">Mode: Keyless</span>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- Top Action Bar with Fast-Forward Demo Trigger -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
+      <div>
+        <h2 style="font-size: 1.4rem; color: var(--primary);">जोधपुर नगर निगम लाइव स्थिति</h2>
+        <p style="color: var(--text-muted); font-size: 0.85rem;" id="clock-offset-text">
+          सिमुलेशन क्लॉक: वर्तमान समय (+0h offset)
+        </p>
+      </div>
+
+      <div style="display: flex; gap: 10px;">
+        <button class="btn btn-primary" style="background: #4338ca;" onclick="fastForwardHours(6)">
+          ⏩ समय 6 घंटे आगे बढ़ाएं (Fast-Forward 6h)
+        </button>
+        <button class="btn btn-outline" onclick="loadDashboard()">
+          🔄 रिफ्रेश (Refresh)
+        </button>
+      </div>
+    </div>
+
+    <!-- 4 Key Performance Indicators (KPIs) -->
+    <div class="stats-grid">
+      <div class="stat-card" style="border-top: 4px solid var(--primary);">
+        <div class="stat-desc">कुल दर्ज शिकायतें (Total Grievances)</div>
+        <div class="stat-val" id="stat-total" style="color: var(--primary);">--</div>
+      </div>
+      <div class="stat-card" style="border-top: 4px solid var(--success);">
+        <div class="stat-desc">नागरिक सत्यापित समाधान दर (Verified Closure Rate)</div>
+        <div class="stat-val" id="stat-verified-rate" style="color: var(--success);">--%</div>
+      </div>
+      <div class="stat-card" style="border-top: 4px solid var(--purple);">
+        <div class="stat-desc">झूठे समाधान पकड़े गए (Disputed Closures Rate)</div>
+        <div class="stat-val" id="stat-disputed-rate" style="color: var(--purple);">--%</div>
+      </div>
+      <div class="stat-card" style="border-top: 4px solid var(--danger);">
+        <div class="stat-desc">एसएलए समय सीमा पार (SLA Breaches Overdue)</div>
+        <div class="stat-val" id="stat-overdue" style="color: var(--danger);">--</div>
+      </div>
+    </div>
+
+    <!-- Main Map & Drawer Grid -->
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; align-items: start;">
+
+      <!-- Leaflet 100-Ward Spatial Map -->
+      <div class="card" style="padding: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h3 style="font-size: 1.1rem; color: var(--primary);">
+            🗺️ जोधपुर 100 वार्ड पॉलीगॉन हीटमैप
+          </h3>
+          <span style="font-size: 0.8rem; color: var(--text-muted);">
+            वार्ड पर क्लिक कर विवरण देखें
+          </span>
+        </div>
+
+        <div id="leaflet-map"></div>
+
+        <!-- Map Legend -->
+        <div style="display: flex; gap: 16px; margin-top: 12px; flex-wrap: wrap; font-size: 0.8rem;">
+          <div><span class="legend-dot" style="background: #10b981;"></span>सत्यापित / स्वस्थ (Verified / OK)</div>
+          <div><span class="legend-dot" style="background: #f59e0b;"></span>प्रगति पर (In Progress)</div>
+          <div><span class="legend-dot" style="background: #ef4444;"></span>समय सीमा पार (SLA Overdue)</div>
+          <div><span class="legend-dot" style="background: #8b5cf6;"></span>झूठा समाधान विवादित (False Closure Disputed)</div>
+        </div>
+      </div>
+
+      <!-- Ward Drill-Down & SLA Scoreboard Card -->
+      <div class="card">
+        <h3 style="font-size: 1.1rem; color: var(--primary); margin-bottom: 12px;" id="drilldown-title">
+          वार्ड विवरण (Ward Inspection)
+        </h3>
+        <div id="drilldown-content" style="font-size: 0.9rem; color: var(--text-muted);">
+          मानचित्र में किसी वार्ड पर क्लिक करें या नीचे सूची से देखें।
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;">
+
+        <h4 style="font-size: 1rem; color: var(--primary); margin-bottom: 10px;">
+          🚨 शीर्ष विवादित व लंबित वार्ड (Priority Attention)
+        </h4>
+        <div id="priority-wards-list" style="font-size: 0.85rem;">
+          लोड हो रहा है...
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <script src="/static/vendor/leaflet/leaflet.js"></script>
+  <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

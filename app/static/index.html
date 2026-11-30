@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>जोधपुर नगर निगम - वॉइस हेल्पलाइन | Jodhpur Municipal Voice Helpline</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <!-- Civic Disclaimer Banner -->
+  <div class="civic-disclaimer-banner">
+    ⚠️ प्रोटोटाइप संस्करण — Scaler x Wispr Hackathon ("India Runs on Voice") | Jodhpur Nagar Nigam Voice Redressal Pilot
+  </div>
+
+  <!-- Header -->
+  <header class="main-header">
+    <div class="header-brand">
+      <div class="header-logo">🏛️</div>
+      <div class="header-title">
+        <h1>जोधपुर नगर निगम वॉइस हेल्पलाइन</h1>
+        <p>Jodhpur Municipal Voice Helpline & Anti-Fraud Closure System</p>
+      </div>
+    </div>
+    <div class="header-nav">
+      <a href="/" class="nav-link active">नागरिक वॉइस पोर्टल (Citizen)</a>
+      <a href="/incharge" class="nav-link">फील्ड अधिकारी (Incharge)</a>
+      <a href="/dashboard" class="nav-link">मेयर डैशबोर्ड (Mayor Map)</a>
+      <span class="badge-mode" id="system-mode-badge">Mode: Keyless</span>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- Hero Voice Card -->
+    <div class="card voice-hero">
+      <h2 style="font-size: 1.5rem; color: var(--primary); margin-bottom: 8px;">
+        अपनी नागरिक समस्या बोलकर दर्ज कराएं
+      </h2>
+      <p style="color: var(--text-muted); font-size: 0.95rem;">
+        Speak in Hindi or Hinglish. Ward polygon mapping, officer dispatch, and voice verification are automated.
+      </p>
+
+      <!-- Big Microphone Button -->
+      <div class="mic-button-wrapper">
+        <button id="mic-btn" class="mic-btn" title="Click to speak">
+          🎙️
+        </button>
+      </div>
+
+      <div id="voice-status" class="voice-status-text">
+        माइक पर क्लिक करें और बोलें (Click mic to speak)
+      </div>
+
+      <!-- Quick Sample Audio Grievance Buttons (Zero-Mic Fallback) -->
+      <div style="margin-top: 18px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <span style="font-size: 0.85rem; color: var(--text-muted); align-self: center;">नमूना आवाज (Sample Audio):</span>
+        <button class="btn btn-outline" style="font-size: 0.8rem; padding: 6px 12px;" onclick="simulateSampleComplaint('sewerage')">
+          💧 पावटा सी रोड नाली ओवरफ्लो
+        </button>
+        <button class="btn btn-outline" style="font-size: 0.8rem; padding: 6px 12px;" onclick="simulateSampleComplaint('dead_animal')">
+          ⚠️ शास्त्री नगर मृत पशु
+        </button>
+        <button class="btn btn-outline" style="font-size: 0.8rem; padding: 6px 12px;" onclick="simulateSampleComplaint('garbage')">
+          🗑️ सरदारपुरा कचरा डंप
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Transcript & Conversational Clarification Box -->
+    <div id="conversation-card" class="card" style="display: none;">
+      <h3 style="font-size: 1.1rem; margin-bottom: 12px; color: var(--primary);">
+        💬 वॉइस संवाद एवं पुष्टि (Voice Dialogue)
+      </h3>
+
+      <div class="transcript-box">
+        <div class="transcript-label">सुनी गई शिकायत (Captured Transcript)</div>
+        <div id="transcript-text" class="transcript-content">...</div>
+      </div>
+
+      <div id="analysis-box" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0;">
+        <div style="background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
+          <div style="font-size: 0.75rem; color: var(--text-muted);">श्रेणी (Category)</div>
+          <div id="detected-category" style="font-weight: 700; color: var(--primary); font-size: 1.05rem;">-</div>
+        </div>
+        <div style="background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
+          <div style="font-size: 0.75rem; color: var(--text-muted);">पहचाना गया वार्ड व क्षेत्र (Ward & Location)</div>
+          <div id="detected-location" style="font-weight: 700; color: var(--accent); font-size: 1.05rem;">-</div>
+        </div>
+        <div style="background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border);">
+          <div style="font-size: 0.75rem; color: var(--text-muted);">प्राथमिकता व एसएलए (Urgency & SLA)</div>
+          <div id="detected-urgency" style="font-weight: 700; color: var(--danger); font-size: 1.05rem;">-</div>
+        </div>
+      </div>
+
+      <!-- Spoken Confirmation Prompt -->
+      <div id="confirmation-dialog" style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 16px; margin: 16px 0;">
+        <div style="font-size: 0.95rem; font-weight: 600; color: var(--primary);" id="confirmation-spoken-text">
+          "क्या यह जानकारी सही है? पुष्टि के लिए 'हाँ' कहें या नीचे बटन दबाएं।"
+        </div>
+        <div style="display: flex; gap: 12px; margin-top: 14px;">
+          <button id="btn-confirm-ticket" class="btn btn-success" onclick="confirmTicketCreation()">
+            ✅ हाँ, शिकायत दर्ज करें (Confirm)
+          </button>
+          <button id="btn-cancel-ticket" class="btn btn-outline" onclick="resetVoiceFlow()">
+            🔄 पुनः बोलें (Retry)
+          </button>
+        </div>
+      </div>
+
+      <!-- Ticket Created Result Banner -->
+      <div id="ticket-success-box" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 20px; text-align: center;">
+        <div style="font-size: 1.8rem; margin-bottom: 8px;">🎉</div>
+        <h4 style="color: #065f46; font-size: 1.25rem; font-weight: 700;">शिकायत सफलतापूर्वक दर्ज!</h4>
+        <div style="font-size: 1.1rem; margin: 8px 0; color: #047857;" id="success-ticket-no">Ticket #JOD-2026-1042</div>
+        <p style="color: #065f46; font-size: 0.9rem;" id="success-ticket-msg">वार्ड अधिकारी को फोन कॉल व व्हाट्सएप अलर्ट भेजा गया है।</p>
+        <button class="btn btn-outline" style="margin-top: 14px;" onclick="resetVoiceFlow()">नई शिकायत दर्ज करें</button>
+      </div>
+    </div>
+
+    <!-- Citizen Anti-Fraud Verification Lookup Section -->
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <h3 style="font-size: 1.15rem; color: var(--primary);">
+          🔍 शिकायत समाधान वॉइस सत्यापन (Anti-Fraud Closure Verification)
+        </h3>
+        <span style="font-size: 0.8rem; background: #fef2f2; color: var(--danger); font-weight: 600; padding: 3px 8px; border-radius: 4px;">
+          Anti-False Closure Loop
+        </span>
+      </div>
+      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 16px;">
+        जब अधिकारी कार्य पूरा होने का दावा करता है, सिस्टम नागरिक से सीधे वॉइस कॉल पर पूछता है: "क्या कार्य वास्तव में पूरा हुआ?"
+      </p>
+
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
+        <input type="text" id="verify-ticket-input" placeholder="टिकट नंबर दर्ज करें (उदा. JOD-2026-1001)" 
+               value="JOD-2026-1001" style="flex: 1; min-width: 240px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem;">
+        <button class="btn btn-primary" onclick="loadVerifyPrompt()">
+          📞 सत्यापन कॉल शुरू करें (Trigger Verify Call)
+        </button>
+      </div>
+
+      <!-- Verification Call Simulation Modal Card -->
+      <div id="verify-prompt-box" style="display: none; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 18px;">
+        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+          <span style="font-size: 1.4rem;">📲</span>
+          <span style="font-weight: 700; color: #92400e; font-size: 1rem;">Nagar Nigam Jodhpur Automated Callback</span>
+        </div>
+        <div id="verify-prompt-text" style="font-size: 1.05rem; line-height: 1.5; color: #78350f; font-weight: 500; margin-bottom: 16px;">
+          "नमस्ते, नगर निगम जोधपुर। क्या पावटा सी रोड पर नाली ओवरफ्लो का कार्य वास्तव में पूरा हो चुका है?"
+        </div>
+        <div style="display: flex; gap: 12px;">
+          <button class="btn btn-success" onclick="submitVerifyResponse('yes')">
+            ✅ हाँ, काम पूरा हुआ (Confirm Closed)
+          </button>
+          <button class="btn btn-danger" onclick="submitVerifyResponse('no')">
+            ❌ नहीं, काम नहीं हुआ (Dispute & Escalate to Mayor!)
+          </button>
+        </div>
+      </div>
+
+      <div id="verify-result-box" style="display: none; margin-top: 14px; padding: 14px; border-radius: 8px;"></div>
+    </div>
+
+  </main>
+
+  <script src="/static/js/citizen.js"></script>
+</body>
+</html>

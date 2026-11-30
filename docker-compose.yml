@@ -1,0 +1,16 @@
+services:
+  web:
+    build: .
+    container_name: jodhpur-voice-helpline
+    ports:
+      - "3000:3000"
+    volumes:
+      - data-volume:/app/data_persist
+    environment:
+      - PORT=3000
+      - DB_PATH=/app/data_persist/helpline.db
+      - SEED_DEMO=1
+    restart: unless-stopped
+
+volumes:
+  data-volume:
