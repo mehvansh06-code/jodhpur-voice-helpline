@@ -108,8 +108,8 @@ async function handleCapturedSpeech(transcript) {
       return;
     }
 
-    const finalWard = geo.ward_no || 42;
-    const finalZone = geo.zone || "Zone-4";
+    const finalWard = geo.ward_no || 83;
+    const finalZone = geo.zone || "Zone-6";
     const finalColony = (geo.candidates && geo.candidates.length > 0) ? geo.candidates[0].name : (nlu.colony_text || "Jodhpur City");
 
     setupConfirmation(transcript, nlu, finalWard, finalZone, finalColony, geo.lat, geo.lng, geo.method);
@@ -325,4 +325,31 @@ async function submitVerifyResponse(answer) {
   } catch (err) {
     alert("त्रुटि: " + err.message);
   }
+}
+
+function startVoiceVerification() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    alert("ब्राउज़र में स्पीच रिकॉग्निशन उपलब्ध नहीं है। कृपया हाँ या नहीं बटन दबाएं।");
+    return;
+  }
+  const vRec = new SpeechRec();
+  vRec.lang = "hi-IN";
+  vRec.continuous = false;
+  vRec.interimResults = false;
+  const btn = document.getElementById("verify-mic-btn");
+  if (btn) btn.textContent = "🔴 सुन रहे हैं... (Listening...)";
+
+  vRec.onresult = async (event) => {
+    const transcript = event.results[0][0].transcript;
+    if (btn) btn.textContent = `🎙️ "${transcript}"`;
+    await submitVerifyResponse(transcript);
+  };
+  vRec.onerror = () => {
+    if (btn) btn.textContent = "🎙️ बोलकर जवाब दें (Speak Answer)";
+  };
+  vRec.onend = () => {
+    if (btn) btn.textContent = "🎙️ बोलकर जवाब दें (Speak Answer)";
+  };
+  vRec.start();
 }

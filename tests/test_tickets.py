@@ -44,6 +44,48 @@ def test_create_and_resolve_ticket_lifecycle():
     assert "OFFICER_RESOLVED" in event_types
     assert "VERIFY_NO_REOPENED" in event_types
 
+def test_devanagari_verification_answers():
+    # Test affirmative Hindi
+    req = TicketCreateRequest(
+        transcript="रातानाडा में सीवर लाइन ठीक करवाएं",
+        category="SEWERAGE",
+        urgency="CRITICAL",
+        colony_text="Ratanada",
+        ward_no=75,
+        zone="Zone-6",
+        lat=26.2760,
+        lng=73.0370,
+        location_method="colony_match"
+    )
+    res = asyncio.run(create_ticket(req))
+    t_id = res["id"]
+    resolve_ticket(t_id)
+
+    # Citizen answers "हाँ काम हो गया"
+    yes_res = process_verification_response(t_id, "हाँ काम हो गया")
+    assert yes_res["status"] == "CLOSED_VERIFIED"
+    assert yes_res["citizen_verified"] == "yes"
+
+    # Test dispute with "काम नहीं हुआ"
+    req2 = TicketCreateRequest(
+        transcript="मंडोर में कचरा फैला है",
+        category="GARBAGE",
+        urgency="URGENT",
+        colony_text="Mandore",
+        ward_no=100,
+        zone="Zone-5",
+        lat=26.3530,
+        lng=73.0420,
+        location_method="colony_match"
+    )
+    res2 = asyncio.run(create_ticket(req2))
+    t_id2 = res2["id"]
+    resolve_ticket(t_id2)
+
+    no_res = process_verification_response(t_id2, "नहीं काम नहीं हुआ")
+    assert no_res["status"] == "REOPENED_ESCALATED"
+    assert no_res["false_closure_flag"] is True
+
 def test_dashboard_stats_calculation():
     stats = get_dashboard_stats()
     assert "city_stats" in stats

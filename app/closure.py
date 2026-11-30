@@ -1,6 +1,7 @@
 from typing import Tuple, Dict, Any, Optional
 from app.db import current_simulated_time, db_session
 from app.models import VerifyPromptResponse
+from app.dispatch import broadcast_event
 
 CATEGORY_HINDI_NAMES = {
     "DEAD_ANIMAL": "मृत पशु हटाने",
@@ -34,8 +35,21 @@ def process_verification_response(ticket_id: int, answer: str) -> Dict[str, Any]
     norm_answer = answer.strip().lower()
     now_iso = current_simulated_time().isoformat()
 
-    is_yes = norm_answer in ("yes", "haan", "ha", "done", "sahi", "1")
-    is_no = norm_answer in ("no", "nahi", "nahin", "na", "incomplete", "false", "2")
+    yes_phrases = {
+        "yes", "haan", "ha", "done", "sahi", "1", "true", "completed", "resolved",
+        "हाँ", "हां", "जी हाँ", "जी हां", "हो गया", "काम हो गया", "ठीक है", "हाँ जी", "हां जी"
+    }
+    no_phrases = {
+        "no", "nahi", "nahin", "na", "incomplete", "false", "2", "not done", "pending",
+        "नहीं", "नही", "जी नहीं", "जी नही", "काम नहीं हुआ", "नहीं हुआ", "झूठ", "कुछ नहीं हुआ", "काम नहीं हुआ है"
+    }
+
+    is_yes = norm_answer in yes_phrases or any(p in norm_answer for p in ["हाँ", "हां", "ho gaya", "done"])
+    is_no = norm_answer in no_phrases or any(p in norm_answer for p in ["नहीं", "नही", "nahi", "nahin", "not done", "incomplete"])
+
+    # Anti-fraud priority: if any dispute or negation is voiced, enforce dispute
+    if is_no:
+        is_yes = False
 
     with db_session() as conn:
         cursor = conn.cursor()
@@ -76,6 +90,11 @@ def process_verification_response(ticket_id: int, answer: str) -> Dict[str, Any]
                 INSERT INTO ticket_events (ticket_id, timestamp, actor, event_type, notes)
                 VALUES (?, ?, 'CITIZEN', 'VERIFY_YES_CLOSED', 'Citizen answered YES. Work closure verified by citizen voice confirmation.')
             """, (ticket_id, now_iso))
+            broadcast_event("TICKET_VERIFIED_CLOSED", {
+                "ticket_id": ticket_id,
+                "ticket_no": ticket["ticket_no"],
+                "ward_no": ticket["ward_no"]
+            })
             return {
                 "ticket_id": ticket_id,
                 "status": "CLOSED_VERIFIED",
@@ -99,6 +118,12 @@ def process_verification_response(ticket_id: int, answer: str) -> Dict[str, Any]
                 INSERT INTO ticket_events (ticket_id, timestamp, actor, event_type, notes)
                 VALUES (?, ?, 'CITIZEN', 'VERIFY_NO_REOPENED', ?)
             """, (ticket_id, now_iso, f"FALSE CLOSURE DETECTED: Citizen answered NO. Reopened and escalated to Level {new_esc} (Mayor/Commissioner)."))
+            broadcast_event("FALSE_CLOSURE_ALERT", {
+                "ticket_id": ticket_id,
+                "ticket_no": ticket["ticket_no"],
+                "ward_no": ticket["ward_no"],
+                "escalation_level": new_esc
+            })
             return {
                 "ticket_id": ticket_id,
                 "status": "REOPENED_ESCALATED",

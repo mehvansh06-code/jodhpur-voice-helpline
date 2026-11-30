@@ -149,12 +149,15 @@
         <div id="verify-prompt-text" style="font-size: 1.05rem; line-height: 1.5; color: #78350f; font-weight: 500; margin-bottom: 16px;">
           "नमस्ते, नगर निगम जोधपुर। क्या पावटा सी रोड पर नाली ओवरफ्लो का कार्य वास्तव में पूरा हो चुका है?"
         </div>
-        <div style="display: flex; gap: 12px;">
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
           <button class="btn btn-success" onclick="submitVerifyResponse('yes')">
             ✅ हाँ, काम पूरा हुआ (Confirm Closed)
           </button>
           <button class="btn btn-danger" onclick="submitVerifyResponse('no')">
             ❌ नहीं, काम नहीं हुआ (Dispute & Escalate to Mayor!)
+          </button>
+          <button id="verify-mic-btn" class="btn btn-outline" style="border: 1px solid var(--border);" onclick="startVoiceVerification()">
+            🎙️ बोलकर जवाब दें (Speak Answer)
           </button>
         </div>
       </div>

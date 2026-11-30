@@ -21,11 +21,10 @@ async def create_ticket(req: TicketCreateRequest) -> Dict[str, Any]:
     deadline_iso = deadline.isoformat()
     sla_hours = SLA_HOURS_MAP.get(req.category, 24)
 
+    import uuid
     with db_session() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) as cnt FROM tickets")
-        cnt = cursor.fetchone()["cnt"] + 1
-        ticket_no = f"JOD-2026-{1000 + cnt}"
+        temp_no = f"TEMP-{uuid.uuid4().hex[:8]}"
 
         officer = get_officer_for_ward(conn, req.ward_no)
         officer_id = officer["id"] if officer else None
@@ -38,11 +37,13 @@ async def create_ticket(req: TicketCreateRequest) -> Dict[str, Any]:
                 verify_attempts, reopen_count, escalation_level, false_closure_flag
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, NULL, 0, 0, 0, 0)
         """, (
-            ticket_no, now_iso, req.category, req.urgency, req.ward_no, req.zone,
+            temp_no, now_iso, req.category, req.urgency, req.ward_no, req.zone,
             req.colony_text, req.lat, req.lng, req.location_method, req.transcript,
             deadline_iso, officer_id
         ))
         ticket_id = cursor.lastrowid
+        ticket_no = f"JOD-2026-{1000 + ticket_id}"
+        cursor.execute("UPDATE tickets SET ticket_no = ? WHERE id = ?", (ticket_no, ticket_id))
 
         cursor.execute("""
             INSERT INTO ticket_events (ticket_id, timestamp, actor, event_type, notes)

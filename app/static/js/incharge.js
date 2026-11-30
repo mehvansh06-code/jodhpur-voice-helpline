@@ -1,4 +1,4 @@
-let activeWardNo = 42;
+let activeWardNo = 83;
 let audioCtx = null;
 let ringOscillator = null;
 let ringGain = null;
@@ -37,7 +37,7 @@ function initWardSelector() {
     const opt = document.createElement("option");
     opt.value = w;
     opt.textContent = `वार्ड ${w} - Incharge SI (Phone: +91-00000-${String(w).padStart(5, '0')})`;
-    if (w === 42) opt.selected = true;
+    if (w === 83) opt.selected = true;
     sel.appendChild(opt);
   }
 }
@@ -58,7 +58,7 @@ function initSSEListener() {
       const parsed = JSON.parse(event.data);
       if (parsed.event === "NEW_TICKET_ALERT") {
         const data = parsed.data;
-        if (data.ward_no === activeWardNo || activeWardNo === 42) {
+        if (data.ward_no === activeWardNo) {
           triggerIncomingCall(data);
           refreshTickets();
         }

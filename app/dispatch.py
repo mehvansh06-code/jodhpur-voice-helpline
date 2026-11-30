@@ -19,13 +19,16 @@ def unsubscribe_dispatch_events(q: asyncio.Queue):
     if q in dispatch_subscribers:
         dispatch_subscribers.remove(q)
 
-async def broadcast_dispatch_event(event_type: str, data: Dict[str, Any]):
+def broadcast_event(event_type: str, data: Dict[str, Any]):
     payload = json.dumps({"event": event_type, "data": data})
     for q in list(dispatch_subscribers):
         try:
-            await q.put(payload)
+            q.put_nowait(payload)
         except Exception:
             pass
+
+async def broadcast_dispatch_event(event_type: str, data: Dict[str, Any]):
+    broadcast_event(event_type, data)
 
 async def dispatch_officer_alert(ticket: Dict[str, Any], officer: Dict[str, Any]):
     """Triggers both voice call and WhatsApp dispatch (simulated or live)."""

@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import Optional, Tuple, List, Dict, Any
 from shapely.geometry import Point, shape
+from shapely.validation import make_valid
 from rapidfuzz import fuzz, process
 
 from app.config import DATA_DIR
@@ -14,14 +15,13 @@ class GeoEngine:
         self.ward_polygons: List[Tuple[int, Any]] = []
         self.zone_polygons: List[Tuple[str, Any]] = []
         self.colonies: List[Dict[str, Any]] = []
-        self.colony_lookup_strings: List[str] = []
         self.loaded: bool = False
 
     def load_data(self):
         if self.loaded:
             return
 
-        # 1. Load Wards GeoJSON
+        # 1. Load Wards GeoJSON with make_valid
         wards_file = DATA_DIR / "wards_100.geojson"
         if wards_file.exists():
             with open(wards_file, "r", encoding="utf-8") as f:
@@ -32,11 +32,13 @@ class GeoEngine:
                     try:
                         ward_no = int(ward_no_raw)
                         geom = shape(feat.get("geometry"))
+                        if not geom.is_valid:
+                            geom = make_valid(geom)
                         self.ward_polygons.append((ward_no, geom))
                     except (ValueError, TypeError):
                         continue
 
-        # 2. Load Zones GeoJSON
+        # 2. Load Zones GeoJSON with make_valid
         zones_file = DATA_DIR / "zones_8.geojson"
         if zones_file.exists():
             with open(zones_file, "r", encoding="utf-8") as f:
@@ -46,6 +48,8 @@ class GeoEngine:
                     zone_name = props.get("zone_name") or props.get("Zone_Name") or "Zone-1"
                     try:
                         geom = shape(feat.get("geometry"))
+                        if not geom.is_valid:
+                            geom = make_valid(geom)
                         self.zone_polygons.append((zone_name, geom))
                     except Exception:
                         continue
@@ -64,37 +68,32 @@ class GeoEngine:
                         "default_ward": int(row["default_ward"])
                     }
                     self.colonies.append(colony)
-                    # Add primary name and aliases to lookup strings
-                    for alias in [colony["name"]] + colony["aliases"]:
-                        self.colony_lookup_strings.append(alias.lower())
 
         self.loaded = True
 
     def find_ward_by_coords(self, lat: float, lng: float) -> Tuple[Optional[int], Optional[str]]:
         self.load_data()
-        pt = Point(lng, lat) # Shapely uses (x, y) = (lng, lat)
+        pt = Point(lng, lat)
 
         resolved_ward: Optional[int] = None
         for ward_no, geom in self.ward_polygons:
-            if geom.contains(pt):
+            if geom.covers(pt):
                 resolved_ward = ward_no
                 break
 
         resolved_zone: Optional[str] = None
         for zone_name, geom in self.zone_polygons:
-            if geom.contains(pt):
+            if geom.covers(pt):
                 resolved_zone = zone_name
                 break
 
         if not resolved_zone and resolved_ward:
-            # Fallback zone calculation if border points slightly clip
             z_idx = min(8, ((resolved_ward - 1) // 13) + 1)
             resolved_zone = f"Zone-{z_idx}"
 
         return resolved_ward, resolved_zone
 
     def clean_text(self, text: str) -> str:
-        # Normalize and remove common Hindi filler words
         cleaned = text.lower()
         cleaned = re.sub(r"[,\.!?\-\(\)]", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
@@ -121,6 +120,12 @@ class GeoEngine:
                     needs_confirmation=False,
                     candidates=[]
                 )
+            else:
+                return ResolveLocationResponse(
+                    method="unresolved",
+                    needs_confirmation=True,
+                    candidates=[]
+                )
 
         if not colony_text or not colony_text.strip():
             return ResolveLocationResponse(
@@ -132,7 +137,43 @@ class GeoEngine:
         query = self.clean_text(colony_text)
         query_words = set(query.split())
 
-        # Step 2: Score against colony aliases with rapidfuzz
+        # Step 2: Check for explicit Ward number in speech (e.g. "ward 42", "वार्ड 14")
+        ward_match = re.search(r"(?:ward|वार्ड)\s*(?:no\.?|नंबर)?\s*(\d{1,3})", query)
+        if ward_match:
+            try:
+                explicit_ward = int(ward_match.group(1))
+                if 1 <= explicit_ward <= 100:
+                    zone_name = f"Zone-{min(8, ((explicit_ward - 1) // 13) + 1)}"
+                    # Center coordinate estimation from ward polygon
+                    rep_lat, rep_lng = 26.28, 73.02
+                    for wn, geom in self.ward_polygons:
+                        if wn == explicit_ward:
+                            c = geom.centroid
+                            rep_lat, rep_lng = c.y, c.x
+                            break
+
+                    return ResolveLocationResponse(
+                        ward_no=explicit_ward,
+                        zone=zone_name,
+                        lat=round(rep_lat, 4),
+                        lng=round(rep_lng, 4),
+                        method="explicit_ward",
+                        needs_confirmation=False,
+                        candidates=[
+                            LocationCandidate(
+                                name=f"वार्ड {explicit_ward}",
+                                ward_no=explicit_ward,
+                                zone=zone_name,
+                                lat=round(rep_lat, 4),
+                                lng=round(rep_lng, 4),
+                                score=100.0
+                            )
+                        ]
+                    )
+            except (ValueError, TypeError):
+                pass
+
+        # Step 3: Score against colony aliases with rapidfuzz
         colony_scores: Dict[str, Tuple[Dict[str, Any], float]] = {}
 
         for colony in self.colonies:
@@ -140,21 +181,28 @@ class GeoEngine:
             search_terms = [colony["name"]] + colony["aliases"]
             for term in search_terms:
                 term_clean = self.clean_text(term)
-                # If term is short (<= 5 chars), ensure whole-word presence or token_set_ratio
-                if len(term_clean) <= 5:
-                    if term_clean in query_words or term_clean in query:
-                        score = 90.0
+
+                # Whole-word match bonus
+                if term_clean in query_words or term_clean == query:
+                    score = 100.0
+                elif len(term_clean) <= 4:
+                    # Short terms require exact word match to prevent "kaga" matching "kagaz"
+                    if re.search(r"\b" + re.escape(term_clean) + r"\b", query):
+                        score = 95.0
                     else:
-                        score = fuzz.token_set_ratio(term_clean, query)
+                        score = 0.0
                 else:
+                    # Filter out generic civic words like "sadak"
+                    if term_clean in ("sadak", "road", "gali", "chowk"):
+                        continue
                     score_partial = fuzz.partial_ratio(term_clean, query)
-                    score_token = fuzz.token_set_ratio(term_clean, query)
+                    score_token = fuzz.token_sort_ratio(term_clean, query)
                     score = max(score_partial, score_token)
 
                 if score > best_score:
                     best_score = score
 
-            if best_score >= 60.0:
+            if best_score >= 65.0:
                 colony_scores[colony["name"]] = (colony, best_score)
 
         matches = list(colony_scores.values())
@@ -169,7 +217,6 @@ class GeoEngine:
 
         top_colony, top_score = matches[0]
 
-        # Build candidate models
         candidates: List[LocationCandidate] = []
         for col, score in matches[:4]:
             ward, zone = self.find_ward_by_coords(col["lat"], col["lng"])
@@ -185,9 +232,6 @@ class GeoEngine:
                 )
             )
 
-        # Ambiguity / Confirmation logic:
-        # 1. If top score < 75.0 -> needs confirmation
-        # 2. If top 2 candidates have close scores (<= 8 pts) and different wards -> needs confirmation
         if top_score < 75.0:
             return ResolveLocationResponse(
                 ward_no=candidates[0].ward_no,
@@ -199,9 +243,10 @@ class GeoEngine:
                 candidates=candidates[:3]
             )
 
+        # Ambiguity: If second candidate is within 5 points and has a DIFFERENT ward
         if len(candidates) > 1:
             second_cand = candidates[1]
-            if abs(top_score - second_cand.score) <= 8.0 and candidates[0].ward_no != second_cand.ward_no:
+            if abs(top_score - second_cand.score) <= 5.0 and candidates[0].ward_no != second_cand.ward_no:
                 return ResolveLocationResponse(
                     ward_no=candidates[0].ward_no,
                     zone=candidates[0].zone,
@@ -212,7 +257,6 @@ class GeoEngine:
                     candidates=candidates[:3]
                 )
 
-        # Confident match
         top_cand = candidates[0]
         return ResolveLocationResponse(
             ward_no=top_cand.ward_no,

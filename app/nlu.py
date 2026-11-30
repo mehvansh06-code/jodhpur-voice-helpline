@@ -6,7 +6,6 @@ import httpx
 from app.config import settings
 from app.models import UnderstandResponse
 
-# Category keywords mapping (Devanagari, Romanized, Hinglish, Colloquial)
 CATEGORY_PATTERNS: Dict[str, list[str]] = {
     "DEAD_ANIMAL": [
         r"मरा\s*हुआ", r"मरे\s*हुए", r"लाश", r"कंकाल", r"कुत्ता\s*मर", r"गाय\s*मर",
@@ -30,8 +29,7 @@ CATEGORY_PATTERNS: Dict[str, list[str]] = {
     ],
     "STRAY_CATTLE": [
         r"आवारा\s*पशु", r"सांड", r"आवारा\s*गाय", r"मवेशी", r"कुत्तों\s*का\s*आतंक",
-        r"stray\s*cattle", r"stray\s*dog", r"stray\s*bull", r"saand", r"stray\s*animal",
-        r"bhed\s*bakri"
+        r"stray\s*cattle", r"stray\s*dog", r"stray\s*bull", r"saand", r"stray\s*animal"
     ],
     "STREET_LIGHT": [
         r"स्ट्रीट\s*लाइट", r"लाइट\s*खराब", r"बत्ती\s*गुल", r"रोड\s*लाइट", r"अंधेरा",
@@ -56,20 +54,23 @@ URGENCY_MAP = {
 }
 
 def extract_colony_hint(text: str) -> str:
-    """Extract location clues following prepositions like 'mein', 'par', 'near', etc."""
-    # Hindi patterns: ... (location) mein, ... (location) par, ... (location) ke paas
+    # 1. Explicit Ward Reference Check (supports Hindi and English)
+    ward_match = re.search(r"((?:ward|वार्ड)\s*(?:no\.?|नंबर)?\s*\d{1,3})", text, re.IGNORECASE)
+    if ward_match:
+        return ward_match.group(1).strip()
+
+    # 2. Devanagari & Roman locative patterns (... colony mein / mein ... colony)
     patterns = [
-        r"(?:near|at|in|paas|mein|me|par|pe)\s+([A-Za-z0-9\u0900-\u097F\s]{3,30}?)(?:chauraha|circle|road|sector|gali|hospital|school|bazar|gate|mandir|nagar)?(?:\s+(?:mein|me|par|pe|ke|hai|$))",
-        r"([A-Za-z0-9\u0900-\u097F\s]{3,25})\s+(?:mein|me|par|pe|ke\s*paas)",
-        r"(?:ward|वार्ड)\s*(\d{1,3})"
+        r"(?:near|at|in|paas|mein|me|par|pe|में|पर|के\s*पास)\s+([A-Za-z0-9\u0900-\u097F\s]{2,30}?)(?:chauraha|circle|road|sector|gali|hospital|bazar|gate|mandir|nagar)?(?:\s+(?:mein|me|par|pe|में|पर|के|है|hai|$))",
+        r"([A-Za-z0-9\u0900-\u097F\s]{2,25})\s+(?:mein|me|par|pe|में|पर|के\s*पास)"
     ]
     for pat in patterns:
         m = re.search(pat, text, re.IGNORECASE)
         if m:
             extracted = m.group(1).strip()
-            if len(extracted) >= 3 and not any(w in extracted.lower() for w in ["kachra", "naali", "paani", "safai", "bhaiya"]):
+            if len(extracted) >= 2 and not any(w in extracted.lower() for w in ["kachra", "naali", "paani", "safai", "bhaiya", "कचरा", "नाली", "सफाई"]):
                 return extracted
-    return text # Fall back to full text if no clean preposition match
+    return text
 
 class NLUEngine:
     def classify_keywords(self, text: str) -> Tuple[str, str, float]:
@@ -92,7 +93,6 @@ class NLUEngine:
     async def understand(self, text: str) -> UnderstandResponse:
         clean_text = text.strip()
 
-        # Check if Gemini API key is configured
         if settings.gemini_api_key:
             try:
                 async with httpx.AsyncClient(timeout=4.0) as client:
@@ -104,7 +104,7 @@ class NLUEngine:
                         "Extract the colony or locality mentioned in Jodhpur.\n"
                         "Return strict JSON with keys: category, urgency, colony_text, summary (short Hindi/English 1 sentence)."
                     )
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={settings.gemini_api_key}"
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={settings.gemini_api_key}"
                     resp = await client.post(
                         url,
                         json={"contents": [{"parts": [{"text": prompt}]}]},
@@ -114,19 +114,24 @@ class NLUEngine:
                         raw_json_str = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
                         raw_json_str = re.sub(r"^```json\s*|\s*```$", "", raw_json_str.strip())
                         parsed = json.loads(raw_json_str)
+                        cat = parsed.get("category", "OTHER")
+                        if cat not in CATEGORY_PATTERNS and cat != "OTHER":
+                            cat = "OTHER"
+                        urg = parsed.get("urgency", "NORMAL")
+                        if urg not in ("CRITICAL", "URGENT", "NORMAL"):
+                            urg = "NORMAL"
+
                         return UnderstandResponse(
-                            category=parsed.get("category", "OTHER"),
-                            urgency=parsed.get("urgency", "NORMAL"),
+                            category=cat,
+                            urgency=urg,
                             colony_text=parsed.get("colony_text", extract_colony_hint(clean_text)),
                             summary=parsed.get("summary", clean_text[:100]),
                             confidence=0.96,
                             provider="gemini"
                         )
             except Exception:
-                # Fallback to regex keyword engine transparently
                 pass
 
-        # Tier 1 Keyless Engine (Regex & Taxonomy)
         cat, urg, conf = self.classify_keywords(clean_text)
         colony = extract_colony_hint(clean_text)
 

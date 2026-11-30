@@ -5,6 +5,15 @@ from pydantic import BaseModel
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "app" / "data"
 
+# Load local .env if present (safe fallback outside Docker)
+env_path = BASE_DIR / ".env"
+if env_path.exists():
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(dotenv_path=env_path)
+    except Exception:
+        pass
+
 class Settings(BaseModel):
     app_name: str = "Jodhpur Nagar Nigam Voice Helpline"
     app_version: str = "1.0.0"
@@ -29,6 +38,6 @@ class Settings(BaseModel):
 
     @property
     def is_keyless(self) -> bool:
-        return not bool(self.sarvam_api_key or self.twilio_account_sid or self.whatsapp_api_token)
+        return not bool(self.sarvam_api_key or self.gemini_api_key or self.twilio_account_sid or self.whatsapp_api_token)
 
 settings = Settings()

@@ -23,6 +23,17 @@ from app.sla import sweep_overdue_tickets
 from app.dispatch import subscribe_dispatch_events, unsubscribe_dispatch_events
 
 STATIC_DIR = BASE_DIR / "app" / "static"
+_WARDS_GEOJSON_CACHE = None
+
+async def _periodic_sla_sweep():
+    while True:
+        try:
+            await asyncio.sleep(60)
+            sweep_overdue_tickets()
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            pass
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -31,7 +42,13 @@ async def lifespan(app: FastAPI):
     if settings.seed_demo:
         seed_database()
     geo_engine.load_data()
+    sweep_task = asyncio.create_task(_periodic_sla_sweep())
     yield
+    sweep_task.cancel()
+    try:
+        await sweep_task
+    except asyncio.CancelledError:
+        pass
 
 app = FastAPI(
     title=settings.app_name,
@@ -82,11 +99,14 @@ async def understand(req: UnderstandRequest):
 # Geo Resolution
 @app.get("/api/geo/wards-geojson")
 def get_wards_geojson():
-    wards_path = BASE_DIR / "app" / "data" / "wards_100.geojson"
-    if not wards_path.exists():
-        raise HTTPException(status_code=404, detail="Wards GeoJSON not found")
-    import json
-    return JSONResponse(content=json.loads(wards_path.read_text(encoding="utf-8")))
+    global _WARDS_GEOJSON_CACHE
+    if _WARDS_GEOJSON_CACHE is None:
+        wards_path = BASE_DIR / "app" / "data" / "wards_100.geojson"
+        if not wards_path.exists():
+            raise HTTPException(status_code=404, detail="Wards GeoJSON not found")
+        import json
+        _WARDS_GEOJSON_CACHE = json.loads(wards_path.read_text(encoding="utf-8"))
+    return JSONResponse(content=_WARDS_GEOJSON_CACHE)
 
 @app.post("/api/geo/resolve-location")
 def resolve_location(req: ResolveLocationRequest):
@@ -118,7 +138,10 @@ def api_get_ticket(ticket_id: int):
 
 @app.post("/api/tickets/{ticket_id}/resolve")
 def api_resolve_ticket(ticket_id: int):
-    return resolve_ticket(ticket_id)
+    try:
+        return resolve_ticket(ticket_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/tickets/{ticket_id}/verify-prompt")
 def api_get_verify_prompt(ticket_id: int):
@@ -129,7 +152,10 @@ def api_get_verify_prompt(ticket_id: int):
 
 @app.post("/api/tickets/{ticket_id}/verify-response")
 def api_verify_response(ticket_id: int, req: VerifyResponseRequest):
-    return process_verification_response(ticket_id, req.answer)
+    try:
+        return process_verification_response(ticket_id, req.answer)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 # Dispatch Real-Time SSE
 @app.get("/api/dispatch/events")
@@ -138,9 +164,14 @@ async def dispatch_events():
     async def event_generator():
         try:
             while True:
-                data = await queue.get()
-                yield f"data: {data}\n\n"
-        except asyncio.CancelledError:
+                try:
+                    data = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield f"data: {data}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        except (asyncio.CancelledError, GeneratorExit):
+            pass
+        finally:
             unsubscribe_dispatch_events(queue)
 
     return StreamingResponse(

@@ -14,7 +14,21 @@ document.addEventListener("DOMContentLoaded", () => {
   initMap();
   loadDashboard();
   loadSystemConfig();
+  initSSEListener();
 });
+
+function initSSEListener() {
+  if (!window.EventSource) return;
+  const evtSource = new EventSource("/api/dispatch/events");
+  evtSource.onmessage = (event) => {
+    try {
+      const parsed = JSON.parse(event.data);
+      if (parsed.event) {
+        loadDashboard();
+      }
+    } catch (e) {}
+  };
+}
 
 async function loadSystemConfig() {
   try {
@@ -65,6 +79,9 @@ function getWardStyle(feature) {
       } else if (wStat.open > 0) {
         color = "#f59e0b";
         fillOpacity = 0.65;
+      } else if (wStat.unverified > 0) {
+        color = "#64748b";
+        fillOpacity = 0.6;
       }
     }
   }
