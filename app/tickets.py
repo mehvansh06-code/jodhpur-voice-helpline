@@ -11,15 +11,8 @@ def get_officer_for_ward(conn: sqlite3.Connection, ward_no: int) -> Optional[Dic
     row = cursor.fetchone()
     if row:
         return dict(row)
-    # Default fallback
-    return {
-        "id": 1,
-        "name": "Ward Sanitation Officer",
-        "designation": "Sanitation Inspector",
-        "ward_no": ward_no,
-        "zone": f"Zone-{((ward_no - 1) // 13) + 1}",
-        "phone": f"+91-00000-{ward_no:05d}"
-    }
+    # When unseeded, return None so foreign key constraint is preserved
+    return None
 
 async def create_ticket(req: TicketCreateRequest) -> Dict[str, Any]:
     now = current_simulated_time()
@@ -30,7 +23,6 @@ async def create_ticket(req: TicketCreateRequest) -> Dict[str, Any]:
 
     with db_session() as conn:
         cursor = conn.cursor()
-        # Generate sequential ticket number JOD-2026-XXXX
         cursor.execute("SELECT COUNT(*) as cnt FROM tickets")
         cnt = cursor.fetchone()["cnt"] + 1
         ticket_no = f"JOD-2026-{1000 + cnt}"
@@ -52,7 +44,6 @@ async def create_ticket(req: TicketCreateRequest) -> Dict[str, Any]:
         ))
         ticket_id = cursor.lastrowid
 
-        # Insert audit event
         cursor.execute("""
             INSERT INTO ticket_events (ticket_id, timestamp, actor, event_type, notes)
             VALUES (?, ?, 'CITIZEN', 'CREATED', ?)
@@ -73,7 +64,11 @@ async def create_ticket(req: TicketCreateRequest) -> Dict[str, Any]:
     }
 
     # Asynchronously dispatch officer alert (call + WhatsApp)
-    await dispatch_officer_alert(ticket_dict, officer)
+    fallback_officer = officer or {
+        "name": "Ward Sanitation Officer",
+        "phone": f"+91-00000-{req.ward_no:05d}"
+    }
+    await dispatch_officer_alert(ticket_dict, fallback_officer)
 
     spoken_confirmation = (
         f"आपकी {req.colony_text} में {req.category} की शिकायत दर्ज कर ली गई है। "
@@ -100,7 +95,6 @@ def get_ticket(ticket_id: int) -> Optional[Dict[str, Any]]:
         t["is_overdue"] = is_ticket_overdue(t["sla_deadline"], t["status"])
         t["false_closure_flag"] = bool(t["false_closure_flag"])
 
-        # Fetch events audit trail
         cursor.execute("SELECT * FROM ticket_events WHERE ticket_id = ? ORDER BY timestamp ASC", (ticket_id,))
         t["events"] = [dict(e) for e in cursor.fetchall()]
         return t
@@ -144,6 +138,21 @@ def resolve_ticket(ticket_id: int, actor: str = "INCHARGE") -> Dict[str, Any]:
         if not ticket:
             raise ValueError(f"Ticket {ticket_id} not found")
 
+        current_status = ticket["status"]
+        if current_status == "CLOSED_VERIFIED":
+            return {
+                "ticket_id": ticket_id,
+                "status": "CLOSED_VERIFIED",
+                "message": "यह शिकायत पहले से ही नागरिक द्वारा सत्यापित बंद है।"
+            }
+
+        if current_status not in ("OPEN", "ASSIGNED", "REOPENED_ESCALATED"):
+            return {
+                "ticket_id": ticket_id,
+                "status": current_status,
+                "message": f"इस शिकायत की वर्तमान स्थिति '{current_status}' है। इसे पुनः समाधान मार्क नहीं किया जा सकता।"
+            }
+
         cursor.execute("""
             UPDATE tickets
             SET status = 'RESOLVED_PENDING_VERIFY',
@@ -176,7 +185,6 @@ def get_dashboard_stats() -> Dict[str, Any]:
         disputed_cnt = 0
         unverified_cnt = 0
 
-        # Ward level aggregations
         ward_map: Dict[int, Dict[str, Any]] = {}
         for w in range(1, 101):
             z_idx = min(8, ((w - 1) // 13) + 1)

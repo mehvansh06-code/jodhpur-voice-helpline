@@ -8,7 +8,6 @@ from app.db import current_simulated_time, db_session
 
 logger = logging.getLogger("dispatch")
 
-# In-memory SSE subscriber queues for real-time Incharge notifications
 dispatch_subscribers: List[asyncio.Queue] = []
 
 def subscribe_dispatch_events() -> asyncio.Queue:
@@ -51,12 +50,12 @@ async def dispatch_officer_alert(ticket: Dict[str, Any], officer: Dict[str, Any]
         f"Action: Mark 'Resolved' once cleared."
     )
 
-    # 1. Dispatch Voice Call
+    # 1. Dispatch Voice Call (Strictly Fail-Closed)
     call_status = "SIMULATED"
     if settings.twilio_account_sid and settings.twilio_auth_token:
-        if not settings.dispatch_allowlist or officer_phone in settings.dispatch_allowlist:
+        # Require explicit allowlist presence for live calls
+        if settings.dispatch_allowlist and officer_phone in settings.dispatch_allowlist:
             try:
-                # Live Twilio outbound call
                 async with httpx.AsyncClient(timeout=4.0) as client:
                     tw_url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Calls.json"
                     twiml = f"<Response><Say language='hi-IN'>{call_spoken_text}</Say></Response>"
@@ -69,22 +68,18 @@ async def dispatch_officer_alert(ticket: Dict[str, Any], officer: Dict[str, Any]
                         },
                         auth=(settings.twilio_account_sid, settings.twilio_auth_token)
                     )
-                    if resp.status_code in (200, 201):
-                        call_status = "SENT"
-                    else:
-                        call_status = "FAILED"
+                    call_status = "SENT" if resp.status_code in (200, 201) else "FAILED"
             except Exception as e:
                 logger.error(f"Twilio call failed: {e}")
                 call_status = "FAILED"
         else:
             call_status = "BLOCKED_NOT_ALLOWLISTED"
 
-    # 2. Dispatch WhatsApp Alert
+    # 2. Dispatch WhatsApp Alert (Strictly Fail-Closed)
     wa_status = "SIMULATED"
     if settings.whatsapp_api_token and settings.whatsapp_phone_number_id:
-        if not settings.dispatch_allowlist or officer_phone in settings.dispatch_allowlist:
+        if settings.dispatch_allowlist and officer_phone in settings.dispatch_allowlist:
             try:
-                # Live Meta WhatsApp Cloud API
                 async with httpx.AsyncClient(timeout=4.0) as client:
                     wa_url = f"https://graph.facebook.com/v20.0/{settings.whatsapp_phone_number_id}/messages"
                     resp = await client.post(
@@ -97,10 +92,7 @@ async def dispatch_officer_alert(ticket: Dict[str, Any], officer: Dict[str, Any]
                         },
                         headers={"Authorization": f"Bearer {settings.whatsapp_api_token}"}
                     )
-                    if resp.status_code in (200, 201):
-                        wa_status = "SENT"
-                    else:
-                        wa_status = "FAILED"
+                    wa_status = "SENT" if resp.status_code in (200, 201) else "FAILED"
             except Exception as e:
                 logger.error(f"WhatsApp dispatch failed: {e}")
                 wa_status = "FAILED"

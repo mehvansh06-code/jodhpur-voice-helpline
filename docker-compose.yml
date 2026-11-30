@@ -4,6 +4,9 @@ services:
     container_name: jodhpur-voice-helpline
     ports:
       - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - data-volume:/app/data_persist
     environment:

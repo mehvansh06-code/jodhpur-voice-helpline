@@ -44,6 +44,24 @@ def process_verification_response(ticket_id: int, answer: str) -> Dict[str, Any]
         if not ticket:
             raise ValueError(f"Ticket {ticket_id} not found")
 
+        current_status = ticket["status"]
+        # Enforce state transition: verification can only happen when status is RESOLVED_PENDING_VERIFY
+        if current_status == "CLOSED_VERIFIED":
+            return {
+                "ticket_id": ticket_id,
+                "status": "CLOSED_VERIFIED",
+                "citizen_verified": "yes",
+                "message": "यह शिकायत पहले से ही नागरिक सत्यापन के बाद बंद की जा चुकी है।"
+            }
+
+        if current_status != "RESOLVED_PENDING_VERIFY":
+            return {
+                "ticket_id": ticket_id,
+                "status": current_status,
+                "citizen_verified": ticket["citizen_verified"],
+                "message": f"सत्यापन केवल उन शिकायतों पर मान्य है जिन्हें अधिकारी द्वारा 'समाधान' मार्क किया गया हो (वर्तमान स्थिति: {current_status})।"
+            }
+
         current_esc = ticket["escalation_level"]
         reopen_cnt = ticket["reopen_count"]
 
@@ -90,7 +108,6 @@ def process_verification_response(ticket_id: int, answer: str) -> Dict[str, Any]
                 "message": "नागरिक ने समाधान को अस्वीकार किया। शिकायत पुनः खोली गई और उच्च अधिकारी / मेयर डैशबोर्ड को एस्केलेट की गई।"
             }
         else:
-            # Unclear answer or timeout
             cursor.execute("""
                 UPDATE tickets
                 SET verify_attempts = verify_attempts + 1

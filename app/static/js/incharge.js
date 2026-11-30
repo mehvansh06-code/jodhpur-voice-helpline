@@ -4,6 +4,13 @@ let ringOscillator = null;
 let ringGain = null;
 let pendingCallData = null;
 
+function escapeHtml(str) {
+  if (!str) return "";
+  const div = document.createElement("div");
+  div.textContent = String(str);
+  return div.innerHTML;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initWardSelector();
   initSSEListener();
@@ -14,6 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
 async function loadSystemConfig() {
   try {
     const res = await fetch("/api/config");
+    if (!res.ok) return;
     const data = await res.json();
     const badge = document.getElementById("system-mode-badge");
     if (badge) badge.textContent = `Mode: ${data.mode}`;
@@ -50,7 +58,6 @@ function initSSEListener() {
       const parsed = JSON.parse(event.data);
       if (parsed.event === "NEW_TICKET_ALERT") {
         const data = parsed.data;
-        // Trigger modal call alert if matches active ward
         if (data.ward_no === activeWardNo || activeWardNo === 42) {
           triggerIncomingCall(data);
           refreshTickets();
@@ -66,7 +73,6 @@ function initSSEListener() {
   };
 }
 
-// Web Audio API Ringtone Synthesizer (Zero External Audio File Dependency)
 function playRingtone() {
   try {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -77,9 +83,8 @@ function playRingtone() {
     ringGain = audioCtx.createGain();
 
     ringOscillator.type = "sine";
-    ringOscillator.frequency.setValueAtTime(440, audioCtx.currentTime); // 440Hz / 480Hz classic tone
+    ringOscillator.frequency.setValueAtTime(440, audioCtx.currentTime);
 
-    // Modulate volume to simulate double-ring cadence (ring... ring... pause)
     const now = audioCtx.currentTime;
     ringGain.gain.setValueAtTime(0, now);
     ringGain.gain.setValueAtTime(0.3, now + 0.1);
@@ -160,6 +165,7 @@ async function refreshTickets() {
   const container = document.getElementById("tickets-container");
   try {
     const res = await fetch(`/api/tickets?ward_no=${activeWardNo}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const tickets = await res.json();
 
     document.getElementById("ticket-count-badge").textContent = `${tickets.length} कार्य`;
@@ -171,7 +177,7 @@ async function refreshTickets() {
 
     container.innerHTML = tickets.map(t => renderTicketCard(t)).join("");
   } catch (err) {
-    container.innerHTML = `<p style="color: var(--danger);">त्रुटि: ${err}</p>`;
+    container.innerHTML = `<p style="color: var(--danger);">त्रुटि: ${escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -182,7 +188,7 @@ function renderTicketCard(t) {
   const isClosed = t.status === "CLOSED_VERIFIED";
 
   let badgeColor = "#64748b";
-  let statusHindi = t.status;
+  let statusHindi = escapeHtml(t.status);
   if (isPending) { badgeColor = "#f59e0b"; statusHindi = "प्रगति पर (In Progress)"; }
   if (isResolvedPending) { badgeColor = "#0284c7"; statusHindi = "सत्यापन लंबित (Verify Pending)"; }
   if (isDisputed) { badgeColor = "#ef4444"; statusHindi = "🚨 FALSE CLOSURE REOPENED"; }
@@ -193,44 +199,43 @@ function renderTicketCard(t) {
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
         <div>
           <div style="display: flex; gap: 8px; align-items: center;">
-            <span style="font-weight: 700; font-size: 1.1rem; color: var(--primary);">#${t.ticket_no}</span>
+            <span style="font-weight: 700; font-size: 1.1rem; color: var(--primary);">#${escapeHtml(t.ticket_no)}</span>
             <span style="background: ${badgeColor}; color: white; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;">
               ${statusHindi}
             </span>
             ${t.is_overdue ? '<span style="background: #ef4444; color: white; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;">SLA BREACHED</span>' : ''}
           </div>
           <div style="color: var(--text-muted); font-size: 0.85rem; margin-top: 4px;">
-            स्थान: <strong>${t.colony_text}</strong> (वार्ड ${t.ward_no}) | श्रेणी: <strong>${t.category}</strong>
+            स्थान: <strong>${escapeHtml(t.colony_text)}</strong> (वार्ड ${parseInt(t.ward_no)}) | श्रेणी: <strong>${escapeHtml(t.category)}</strong>
           </div>
         </div>
 
         <div>
           ${isPending || isDisputed ? `
-            <button class="btn btn-success" style="font-size: 0.85rem; padding: 6px 14px;" onclick="markTicketResolved(${t.id})">
+            <button class="btn btn-success" style="font-size: 0.85rem; padding: 6px 14px;" onclick="markTicketResolved(${parseInt(t.id)})">
               ✅ कार्य पूर्ण मार्क करें (Mark Resolved)
             </button>
           ` : ''}
         </div>
       </div>
 
-      <!-- Simulated WhatsApp Dispatch Card Preview -->
       <div class="whatsapp-card" style="margin-top: 14px;">
         <div style="font-size: 0.75rem; font-weight: 700; color: #075e54; margin-bottom: 4px; display: flex; justify-content: space-between;">
           <span>📱 WHATSAPP DISPATCH ALERT (SIMULATED)</span>
           <span>To: +91-00000-${String(t.ward_no).padStart(5, '0')}</span>
         </div>
         <div class="whatsapp-bubble">
-          🚨 <strong>NAGAR NIGAM DISPATCH - WARD ${t.ward_no}</strong><br>
-          📋 <strong>Ticket:</strong> #${t.ticket_no} | <strong>Category:</strong> ${t.category} (${t.urgency})<br>
-          📍 <strong>Colony:</strong> ${t.colony_text}<br>
-          🎙️ <em>"${t.transcript}"</em><br>
-          🗺️ <a href="https://maps.google.com/?q=${t.lat || 26.29},${t.lng || 73.04}" target="_blank" style="color: #0284c7; font-weight: 600;">Google Maps Navigation Pin ↗</a>
+          🚨 <strong>NAGAR NIGAM DISPATCH - WARD ${parseInt(t.ward_no)}</strong><br>
+          📋 <strong>Ticket:</strong> #${escapeHtml(t.ticket_no)} | <strong>Category:</strong> ${escapeHtml(t.category)} (${escapeHtml(t.urgency)})<br>
+          📍 <strong>Colony:</strong> ${escapeHtml(t.colony_text)}<br>
+          🎙️ <em>"${escapeHtml(t.transcript)}"</em><br>
+          🗺️ <a href="https://maps.google.com/?q=${encodeURIComponent(t.lat || 26.29)},${encodeURIComponent(t.lng || 73.04)}" target="_blank" style="color: #0284c7; font-weight: 600;">Google Maps Navigation Pin ↗</a>
         </div>
       </div>
 
       ${t.events && t.events.length > 0 ? `
         <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 8px;">
-          <strong>ऑडिट ट्रेल (Audit Log):</strong> ${t.events[t.events.length - 1].notes}
+          <strong>ऑडिट ट्रेल (Audit Log):</strong> ${escapeHtml(t.events[t.events.length - 1].notes)}
         </div>
       ` : ''}
     </div>
@@ -241,9 +246,13 @@ async function markTicketResolved(ticketId) {
   try {
     const res = await fetch(`/api/tickets/${ticketId}/resolve`, { method: "POST" });
     const data = await res.json();
+    if (!res.ok) {
+      alert(`अस्वीकृत: ${data.message || data.detail || 'कार्रवाई असफल'}`);
+      return;
+    }
     alert(`कार्य समाधान दर्ज किया गया!\nनागरिक को स्वचालित सत्यापन कॉल भेजी जा रही है।`);
     refreshTickets();
   } catch (err) {
-    alert("त्रुटि: " + err);
+    alert("त्रुटि: " + err.message);
   }
 }

@@ -3,6 +3,13 @@ let geojsonLayer = null;
 let currentStats = null;
 let wardsGeoData = null;
 
+function escapeHtml(str) {
+  if (!str) return "";
+  const div = document.createElement("div");
+  div.textContent = String(str);
+  return div.innerHTML;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initMap();
   loadDashboard();
@@ -12,6 +19,7 @@ document.addEventListener("DOMContentLoaded", () => {
 async function loadSystemConfig() {
   try {
     const res = await fetch("/api/config");
+    if (!res.ok) return;
     const data = await res.json();
     const badge = document.getElementById("system-mode-badge");
     if (badge) badge.textContent = `Mode: ${data.mode}`;
@@ -19,10 +27,8 @@ async function loadSystemConfig() {
 }
 
 function initMap() {
-  // Center map on Jodhpur (26.29, 73.02)
   map = L.map("leaflet-map").setView([26.28, 73.02], 12);
 
-  // OpenStreetMap tile layer with graceful fallback
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 18,
     attribution: "© OpenStreetMap contributors"
@@ -34,6 +40,7 @@ function initMap() {
 async function loadGeoJSON() {
   try {
     const res = await fetch("/api/geo/wards-geojson");
+    if (!res.ok) return;
     wardsGeoData = await res.json();
     renderGeoJsonLayer();
   } catch (e) {
@@ -43,20 +50,20 @@ async function loadGeoJSON() {
 
 function getWardStyle(feature) {
   const wardNo = parseInt(feature.properties.ward_no || feature.properties.Ward_No || 1);
-  let color = "#10b981"; // Default Green
+  let color = "#10b981";
   let fillOpacity = 0.55;
 
   if (currentStats && currentStats.ward_stats) {
     const wStat = currentStats.ward_stats.find(w => w.ward_no === wardNo);
     if (wStat) {
       if (wStat.disputed > 0) {
-        color = "#8b5cf6"; // Purple: Disputed / False closure!
+        color = "#8b5cf6";
         fillOpacity = 0.85;
       } else if (wStat.overdue > 0) {
-        color = "#ef4444"; // Red: Overdue
+        color = "#ef4444";
         fillOpacity = 0.8;
       } else if (wStat.open > 0) {
-        color = "#f59e0b"; // Yellow: Open within SLA
+        color = "#f59e0b";
         fillOpacity = 0.65;
       }
     }
@@ -99,6 +106,7 @@ function renderGeoJsonLayer() {
 async function loadDashboard() {
   try {
     const res = await fetch("/api/dashboard/stats");
+    if (!res.ok) return;
     currentStats = await res.json();
 
     const city = currentStats.city_stats;
@@ -135,8 +143,8 @@ function renderPriorityWards() {
   container.innerHTML = priority.map(w => `
     <div style="background: #f8fafc; padding: 10px; border-radius: 6px; margin-bottom: 8px; border-left: 4px solid ${w.disputed > 0 ? '#8b5cf6' : '#ef4444'};">
       <div style="display: flex; justify-content: space-between; font-weight: 700;">
-        <span style="color: var(--primary);">वार्ड ${w.ward_no} (${w.zone})</span>
-        <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.75rem;" onclick="inspectWard(${w.ward_no})">देखें</button>
+        <span style="color: var(--primary);">वार्ड ${parseInt(w.ward_no)} (${escapeHtml(w.zone)})</span>
+        <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.75rem;" onclick="inspectWard(${parseInt(w.ward_no)})">देखें</button>
       </div>
       <div style="color: var(--text-muted); font-size: 0.8rem; margin-top: 4px;">
         ${w.disputed > 0 ? `🚨 <strong>${w.disputed} झूठे समाधान विवादित</strong> | ` : ''}
@@ -156,6 +164,7 @@ async function inspectWard(wardNo) {
 
   try {
     const res = await fetch(`/api/tickets?ward_no=${wardNo}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const tickets = await res.json();
 
     const wStat = currentStats ? currentStats.ward_stats.find(w => w.ward_no === wardNo) : null;
@@ -166,7 +175,7 @@ async function inspectWard(wardNo) {
         <div style="font-size: 0.85rem; color: #334155; margin-top: 4px;">
           नाम: <strong>Sanitation Inspector</strong><br>
           फोन: <strong>+91-00000-${String(wardNo).padStart(5, '0')}</strong><br>
-          ज़ोन: <strong>${wStat ? wStat.zone : 'Zone-1'}</strong>
+          ज़ोन: <strong>${escapeHtml(wStat ? wStat.zone : 'Zone-1')}</strong>
         </div>
       </div>
 
@@ -176,23 +185,23 @@ async function inspectWard(wardNo) {
         ${tickets.map(t => `
           <div style="background: white; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 0.85rem;">
             <div style="display: flex; justify-content: space-between;">
-              <span style="font-weight: 700; color: var(--primary);">#${t.ticket_no}</span>
+              <span style="font-weight: 700; color: var(--primary);">#${escapeHtml(t.ticket_no)}</span>
               <span style="font-size: 0.75rem; padding: 1px 6px; border-radius: 3px; background: ${t.false_closure_flag ? '#f3e8ff' : (t.status === 'CLOSED_VERIFIED' ? '#dcfce7' : '#fef3c7')}; color: ${t.false_closure_flag ? '#7e22ce' : (t.status === 'CLOSED_VERIFIED' ? '#15803d' : '#b45309')}; font-weight: 600;">
-                ${t.false_closure_flag ? 'FALSE CLOSURE' : t.status}
+                ${t.false_closure_flag ? 'FALSE CLOSURE' : escapeHtml(t.status)}
               </span>
             </div>
             <div style="color: var(--text-muted); font-size: 0.8rem; margin-top: 2px;">
-              ${t.category} - ${t.colony_text}
+              ${escapeHtml(t.category)} - ${escapeHtml(t.colony_text)}
             </div>
             <div style="font-size: 0.75rem; color: #475569; margin-top: 4px;">
-              "${t.transcript.slice(0, 70)}..."
+              "${escapeHtml(t.transcript.slice(0, 70))}..."
             </div>
           </div>
         `).join("")}
       </div>
     `;
   } catch (err) {
-    content.innerHTML = `<p style="color: var(--danger);">त्रुटि: ${err}</p>`;
+    content.innerHTML = `<p style="color: var(--danger);">त्रुटि: ${escapeHtml(err.message)}</p>`;
   }
 }
 
@@ -203,10 +212,11 @@ async function fastForwardHours(hours) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ hours: hours })
     });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     alert(`⏩ ${data.message}`);
     loadDashboard();
   } catch (err) {
-    alert("त्रुटि: " + err);
+    alert("त्रुटि: " + err.message);
   }
 }
